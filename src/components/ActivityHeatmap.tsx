@@ -228,7 +228,7 @@ export const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ dailyActivity 
       <div className="tactical-panel with-crosshairs">
         <div className="panel-header-row">
           <div className="panel-meta-title">
-            <h2 className="macro-title radar-title">Activity Throughput Matrix</h2>
+            <h2 className="macro-title radar-title">Activity  Throughput  Matrix</h2>
             <span className="radar-subtext font-mono">
               [ 53_WEEK_CADENCE // FULL_ANNUAL_CONTRIBUTION_TIMELINE ]
             </span>

@@ -1,6 +1,15 @@
 @import './clawcaptcha.css';
 
+@font-face {
+  font-family: 'Cyberpunk';
+  src: url('/Cyberpunk.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
+  --font-heading: 'Cyberpunk', 'Archivo Black', -apple-system, sans-serif;
   --font-macro: 'Archivo Black', -apple-system, sans-serif;
   --font-mono: 'Space Mono', 'JetBrains Mono', monospace;
 
@@ -139,6 +148,26 @@ body.theme-light::after {
   text-transform: uppercase;
   letter-spacing: -0.04em;
   line-height: 0.9;
+}
+
+/* Primary Headings - Cyberpunk Font */
+h1, h2, h3, h4, h5, h6,
+h1.macro-title,
+h2.macro-title,
+h3.macro-title,
+h4.macro-title,
+h5.macro-title,
+h6.macro-title,
+.org-macro-name,
+.leaderboard-heading,
+.radar-title,
+.repos-heading,
+.dossier-person-name,
+.ph-name,
+.settings-title,
+.sync-headline {
+  font-family: var(--font-heading);
+  letter-spacing: 0.03em;
 }
 
 .font-mono {

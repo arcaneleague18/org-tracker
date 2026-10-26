@@ -259,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
         .org-macro-name {
           font-size: 1.6rem;
           color: var(--text-phosphor);
-          letter-spacing: -0.02em;
+          letter-spacing: 0.02em;
         }
         .tactical-tag {
           font-size: 0.65rem;
