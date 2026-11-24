@@ -152,46 +152,37 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
       );
 
       ctor.commitsCount++;
-      // Approximate line additions based on commit message complexity if diff stat not directly in list
-      const estimatedAdded = Math.floor(Math.random() * 80 + 15);
-      const estimatedDeleted = Math.floor(Math.random() * 25 + 5);
-      ctor.linesAdded += estimatedAdded;
-      ctor.linesDeleted += estimatedDeleted;
+      if (!c.stats) throw new Error('Missing commit statistics for ' + c.sha);
+      const added = c.stats.additions;
+      const deleted = c.stats.deletions;
+      ctor.linesAdded += added;
+      ctor.linesDeleted += deleted;
 
       const fallbackCommitDate = parseSafeDate(c.commit?.committer?.date, new Date());
-      const dateObj = parseSafeDate(c.commit?.author?.date, fallbackCommitDate);
+      const dateObj = parseSafeDate(c.commit?.committer?.date, parseSafeDate(c.commit?.author?.date, fallbackCommitDate));
       const dateStr = dateObj.toISOString().split('T')[0];
       ctor.activeDates.add(dateStr);
       ctor.activityByDate[dateStr] = (ctor.activityByDate[dateStr] || 0) + 1;
       recordDailyPoint(dateStr, 'commits');
 
-      const day = dateObj.getDay();
-      const hour = dateObj.getHours();
-      const punchKey = `${day}-${hour}`;
-      if (!ctor.punchcard[punchKey]) {
-        ctor.punchcard[punchKey] = { count: 0, dates: new Set<string>() };
-      }
-      ctor.punchcard[punchKey].count++;
-      ctor.punchcard[punchKey].dates.add(dateStr);
-
       const repoStat = getOrCreateRepoStat(ctor, repoName);
       repoStat.commits++;
-      repoStat.linesAdded += estimatedAdded;
-      repoStat.linesDeleted += estimatedDeleted;
-      repoStat.linesChanged += estimatedAdded + estimatedDeleted;
+      repoStat.linesAdded += added;
+      repoStat.linesDeleted += deleted;
+      repoStat.linesChanged += added + deleted;
 
-      if (ctor.events.length < 100) {
+      {
         const rawMessage = c.commit?.message || 'Commit';
         ctor.events.push({
-          id: `commit-${(c.sha || Math.random().toString(36)).substring(0, 7)}`,
+          id: `commit-${repoName}-${c.sha}`,
           type: 'commit',
           title: rawMessage.split('\n')[0] || 'Commit',
           repo: repoName,
           timestamp: dateObj.toLocaleDateString(),
           isoDate: dateObj.toISOString(),
           dateStr,
-          dayOfWeek: dateObj.getDay(),
-          hour: dateObj.getHours(),
+          dayOfWeek: dateObj.getUTCDay(),
+          hour: dateObj.getUTCHours(),
           url: c.html_url
         });
       }
@@ -211,7 +202,7 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
         ctor.prsClosed++;
       }
 
-      const dateObj = parseSafeDate(pr.created_at);
+      const dateObj = parseSafeDate(pr.merged_at || pr.created_at);
       const dateStr = dateObj.toISOString().split('T')[0];
       ctor.activeDates.add(dateStr);
       ctor.activityByDate[dateStr] = (ctor.activityByDate[dateStr] || 0) + 1;
@@ -225,17 +216,17 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
         repoStat.prsClosed++;
       }
 
-      if (ctor.events.length < 100) {
+      {
         ctor.events.push({
-          id: `pr-${pr.number}`,
+          id: `pr-${repoName}-${pr.number}`,
           type: pr.merged_at ? 'pr_merged' : 'pr_opened',
           title: `${pr.merged_at ? 'Merged' : 'Opened'} PR #${pr.number}: ${pr.title || 'Untitled'}`,
           repo: repoName,
           timestamp: dateObj.toLocaleDateString(),
           isoDate: dateObj.toISOString(),
           dateStr,
-          dayOfWeek: dateObj.getDay(),
-          hour: dateObj.getHours(),
+          dayOfWeek: dateObj.getUTCDay(),
+          hour: dateObj.getUTCHours(),
           url: pr.html_url
         });
       }
@@ -259,7 +250,7 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
       const repoStat = getOrCreateRepoStat(ctor, repoName);
       repoStat.reviews++;
 
-      if (ctor.events.length < 100) {
+      {
         ctor.events.push({
           id: `rev-${rev.id}`,
           type: 'review',
@@ -268,8 +259,8 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
           timestamp: dateObj.toLocaleDateString(),
           isoDate: dateObj.toISOString(),
           dateStr,
-          dayOfWeek: dateObj.getDay(),
-          hour: dateObj.getHours()
+          dayOfWeek: dateObj.getUTCDay(),
+          hour: dateObj.getUTCHours()
         });
       }
     }
@@ -290,17 +281,17 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
       const repoStat = getOrCreateRepoStat(ctor, repoName);
       repoStat.issues++;
 
-      if (ctor.events.length < 100) {
+      {
         ctor.events.push({
-          id: `iss-${iss.number}`,
+          id: `iss-${repoName}-${iss.number}`,
           type: 'issue',
           title: `Created Issue #${iss.number}: ${iss.title || 'Untitled'}`,
           repo: repoName,
           timestamp: dateObj.toLocaleDateString(),
           isoDate: dateObj.toISOString(),
           dateStr,
-          dayOfWeek: dateObj.getDay(),
-          hour: dateObj.getHours()
+          dayOfWeek: dateObj.getUTCDay(),
+          hour: dateObj.getUTCHours()
         });
       }
     }
@@ -308,6 +299,14 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
 
   // Convert map to array and calculate impact scores
   const contributorsList: ContributorStats[] = Array.from(contributorMap.values()).map((c) => {
+    c.punchcard = {};
+    for (const event of c.events) {
+      if (event.dayOfWeek === undefined || event.hour === undefined || !event.dateStr) continue;
+      const key = event.dayOfWeek + '-' + event.hour;
+      const slot = c.punchcard[key] ||= { count: 0, dates: new Set<string>() };
+      slot.count++;
+      slot.dates.add(event.dateStr);
+    }
     const punchcardSlots: PunchcardSlot[] = [];
     for (let day = 0; day < 7; day++) {
       for (let hour = 0; hour < 24; hour++) {
@@ -374,16 +373,18 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
     const repoCommits = data.commitsByRepo[r.name] || [];
     const repoPulls = data.pullsByRepo[r.name] || [];
 
-    const committers = new Map<string, number>();
+    const committers = new Map<string, { login: string; commits: number }>();
     for (const c of repoCommits) {
       const login = c.author?.login || c.commit?.author?.name || c.commit?.committer?.name || 'unknown';
-      committers.set(login, (committers.get(login) || 0) + 1);
+      const key = login.toLowerCase();
+      const entry = committers.get(key) || { login, commits: 0 };
+      entry.commits++;
+      committers.set(key, entry);
     }
 
-    const topContributors = Array.from(committers.entries())
-      .map(([login, commits]) => ({ login, commits }))
-      .sort((a, b) => b.commits - a.commits)
-      .slice(0, 3);
+    // Retain every contributor, including ties at the old three-person cutoff.
+    const topContributors = Array.from(committers.values())
+      .sort((a, b) => b.commits - a.commits || a.login.localeCompare(b.login));
 
     return {
       name: r.name,
@@ -420,13 +421,15 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
   const totalIssues = contributorsList.reduce((acc, c) => acc + c.issuesCount, 0);
   const totalLinesAdded = contributorsList.reduce((acc, c) => acc + c.linesAdded, 0);
   const totalLinesDeleted = contributorsList.reduce((acc, c) => acc + c.linesDeleted, 0);
-  const activeContributors = contributorsList.filter((c) => c.commitsCount > 0 || c.prsCreated > 0).length;
+  const activeContributors = contributorsList.filter((c) => c.activeDays > 0).length;
 
-  const reviewParticipation = totalPrs > 0 ? Math.min(100, Math.round((totalReviews / totalPrs) * 100)) : 0;
+  const reviewedPrs = Object.entries(data.pullsByRepo).reduce((sum, [repo, pulls]) =>
+    sum + pulls.filter(pr => (data.reviewsByRepoPull[repo + ':' + pr.number] || []).length > 0).length, 0);
+  const reviewParticipation = totalPrs > 0 ? Math.round(reviewedPrs / totalPrs * 100) : 0;
 
   const overview: OrgOverview = {
     orgName,
-    totalContributors: activeContributors || contributorsList.length,
+    totalContributors: activeContributors,
     totalCommits,
     totalPrs,
     totalPrsMerged,
@@ -440,7 +443,7 @@ export function aggregateOrgData(data: RawSyncData, orgName: string): {
   };
 
   return {
-    contributors: contributorsList,
+    contributors: contributorsList.filter(c => c.activeDays > 0),
     repositories: repositoriesList,
     overview
   };

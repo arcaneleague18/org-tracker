@@ -1,195 +1,77 @@
-import { ContributorStats, OrgOverview, RepositorySummary, GitHubCredentials } from '../types';
+import { DateRangeOption, DashboardCredentials } from '../types';
+import type { RawSyncData } from './dataAggregator';
+import { clearCommitStatsCache } from './githubApi';
 
-const TOKEN_KEY = 'm2m_github_token';
-const ORG_KEY = 'm2m_github_org';
-const EXCLUDED_REPOS_KEY = 'm2m_excluded_repos';
-const CACHE_DATA_KEY = 'm2m_cached_dashboard_data';
-const CACHE_TIMESTAMP_KEY = 'm2m_cache_timestamp';
+const PASSWORD_KEY = 'm2m_dashboard_password';
 const CAPTCHA_KEY = 'm2m_captcha_verified_v1';
-
-// In-memory fallback state for environments where sessionStorage is disabled or throws
-let inMemoryToken = '';
-let inMemoryCaptcha = false;
-
-// One-time startup purge of legacy sensitive keys from persistent localStorage
-try {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem(TOKEN_KEY);
-    window.localStorage.removeItem(CAPTCHA_KEY);
-  }
-} catch {
-  // Ignore storage restriction errors
+const CACHE_PREFIX = 'm2m_dashboard_v4:';
+const CACHE_TTL = 15 * 60 * 1000;
+const memory = new Map<string, string>();
+function read(key: string, session = false): string | null {
+  try { return (session ? sessionStorage : localStorage).getItem(key) ?? memory.get(key) ?? null; }
+  catch { return memory.get(key) ?? null; }
 }
-
-function getSessionValue(key: string): string | null {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      return window.sessionStorage.getItem(key);
-    }
-  } catch {
-    // Fallback to memory
-  }
-  if (key === TOKEN_KEY) return inMemoryToken || null;
-  if (key === CAPTCHA_KEY) return inMemoryCaptcha ? 'true' : null;
-  return null;
+function write(key: string, value: string, session = false): void {
+  memory.set(key, value);
+  try { (session ? sessionStorage : localStorage).setItem(key, value); } catch { /* memory fallback */ }
 }
-
-function setSessionValue(key: string, value: string): void {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.setItem(key, value);
-    }
-  } catch {
-    // Fallback to memory
-  }
-  if (key === TOKEN_KEY) inMemoryToken = value;
-  if (key === CAPTCHA_KEY) inMemoryCaptcha = value === 'true';
+function remove(key: string, session = false): void {
+  memory.delete(key);
+  try { (session ? sessionStorage : localStorage).removeItem(key); } catch { /* unavailable */ }
 }
-
-function removeSessionValue(key: string): void {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.removeItem(key);
-    }
-  } catch {
-    // Fallback to memory
-  }
-  if (key === TOKEN_KEY) inMemoryToken = '';
-  if (key === CAPTCHA_KEY) inMemoryCaptcha = false;
+// Remove legacy credentials and unscoped private dashboard caches.
+for (const key of [PASSWORD_KEY, 'm2m_github_token', CAPTCHA_KEY, 'm2m_cached_dashboard_data', 'm2m_cache_timestamp']) remove(key);
+remove('m2m_github_token', true);
+function cacheKey(org: string, range: DateRangeOption): string {
+  return CACHE_PREFIX + encodeURIComponent(org.trim().toLowerCase()) + ':' + range;
 }
-
-export interface CachedDashboardPayload {
-  contributors: ContributorStats[];
-  repositories: RepositorySummary[];
-  overview: OrgOverview;
-  timestamp: string;
-}
-
+export interface CachedDashboardPayload { data: RawSyncData; timestamp: string; }
 export const cacheService = {
-  // --- Excluded Repos (client-side filter, persisted to localStorage) ---
-
   getExcludedRepos(): string[] {
-    const stored = localStorage.getItem(EXCLUDED_REPOS_KEY);
-    if (!stored) return [];
     try {
-      const parsed = JSON.parse(stored) as string[];
-      return parsed.map((s) => s.trim()).filter(Boolean);
-    } catch {
-      return [];
-    }
+      const stored: unknown = JSON.parse(read('m2m_excluded_repos') || '[]');
+      return Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string').map(s => s.trim()).filter(Boolean) : [];
+    } catch { return []; }
   },
-
-  saveExcludedRepos(repos: string[]): void {
-    const cleaned = Array.from(new Set(repos.map((s) => s.trim()))).filter(Boolean);
-    localStorage.setItem(EXCLUDED_REPOS_KEY, JSON.stringify(cleaned));
+  saveExcludedRepos(repos: string[]): void { write('m2m_excluded_repos', JSON.stringify([...new Set(repos.map(s => s.trim()).filter(Boolean))])); },
+  getDashboardPassword(): string { return (read(PASSWORD_KEY, true) || '').trim(); },
+  hasDashboardPassword(): boolean { return Boolean(this.getDashboardPassword()); },
+  clearDashboardPassword(): void { remove(PASSWORD_KEY, true); this.clearCache(); },
+  getCredentials(): DashboardCredentials {
+    return { password: this.getDashboardPassword(), org: read('m2m_github_org') || import.meta.env.VITE_GITHUB_ORG || 'Move2Move' };
   },
-
-  // --- Token Management (Server Proxy default, sessionStorage session override) ---
-
-  getOverrideToken(): string {
-    return (getSessionValue(TOKEN_KEY) || '').trim();
+  saveCredentials(credentials: DashboardCredentials): void {
+    const previous = this.getCredentials();
+    if (previous.password !== credentials.password.trim() || previous.org.toLowerCase() !== credentials.org.trim().toLowerCase()) this.clearCache();
+    if (credentials.password.trim()) write(PASSWORD_KEY, credentials.password.trim(), true);
+    else remove(PASSWORD_KEY, true);
+    write('m2m_github_org', credentials.org.trim());
   },
-
-  hasTokenOverride(): boolean {
-    return Boolean(this.getOverrideToken());
-  },
-
-  clearTokenOverride(): void {
-    removeSessionValue(TOKEN_KEY);
-  },
-
-  hasServerProxy(): boolean {
-    return true;
-  },
-
-  // --- Credentials ---
-
-  getCredentials(): GitHubCredentials {
-    const overrideToken = this.getOverrideToken();
-    const org = localStorage.getItem(ORG_KEY) || (import.meta.env.VITE_GITHUB_ORG as string) || 'Move2Move';
-    return { token: overrideToken, org };
-  },
-
-  saveCredentials(credentials: GitHubCredentials): void {
-    const cleanToken = credentials.token ? credentials.token.trim() : '';
-    if (cleanToken) {
-      setSessionValue(TOKEN_KEY, cleanToken);
-    } else {
-      removeSessionValue(TOKEN_KEY);
-    }
+  clearCredentials(): void { this.clearDashboardPassword(); },
+  getCachedData(org: string, range: DateRangeOption): CachedDashboardPayload | null {
+    if (!this.getDashboardPassword()) return null;
+    const key = cacheKey(org, range);
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(ORG_KEY, credentials.org.trim());
+      const payload = JSON.parse(read(key, true) || 'null') as CachedDashboardPayload | null;
+      if (!payload) return null;
+      const age = Date.now() - Date.parse(payload.timestamp);
+      if (!Number.isFinite(age) || age < 0 || age > CACHE_TTL || !Array.isArray(payload.data?.repos) || !Array.isArray(payload.data?.members)) {
+        remove(key, true); return null;
       }
-    } catch {
-      // Ignore storage errors
-    }
+      return payload;
+    } catch { remove(key, true); return null; }
   },
-
-  clearCredentials(): void {
-    removeSessionValue(TOKEN_KEY);
+  saveCachedData(data: RawSyncData, org: string, range: DateRangeOption): void {
+    write(cacheKey(org, range), JSON.stringify({ data, timestamp: new Date().toISOString() }), true);
   },
-
-  // --- Cached Dashboard Data ---
-
-  getCachedData(): CachedDashboardPayload | null {
-    try {
-      const raw = localStorage.getItem(CACHE_DATA_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as CachedDashboardPayload;
-    } catch {
-      return null;
-    }
-  },
-
-  saveCachedData(data: Omit<CachedDashboardPayload, 'timestamp'>): void {
-    try {
-      const payload: CachedDashboardPayload = {
-        ...data,
-        timestamp: new Date().toISOString()
-      };
-      localStorage.setItem(CACHE_DATA_KEY, JSON.stringify(payload));
-      localStorage.setItem(CACHE_TIMESTAMP_KEY, payload.timestamp);
-    } catch (e) {
-      console.warn('Failed to save to localStorage (quota exceeded or disabled):', e);
-    }
-  },
-
-  getLastSyncTime(): string | null {
-    return localStorage.getItem(CACHE_TIMESTAMP_KEY);
-  },
-
-  // --- Theme ---
-
-  getTheme(): 'dark' | 'light' {
-    const saved = localStorage.getItem('m2m_theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-    return 'dark';
-  },
-
-  setTheme(theme: 'dark' | 'light'): void {
-    localStorage.setItem('m2m_theme', theme);
-  },
-
-  // --- Security Captcha Verification (Session-scoped) ---
-
-  isCaptchaVerified(): boolean {
-    return getSessionValue(CAPTCHA_KEY) === 'true';
-  },
-
-  setCaptchaVerified(verified: boolean = true): void {
-    if (verified) {
-      setSessionValue(CAPTCHA_KEY, 'true');
-    } else {
-      removeSessionValue(CAPTCHA_KEY);
-    }
-  },
-
-  // --- Cache Clear ---
-
+  getTheme(): 'dark' | 'light' { return read('m2m_theme') === 'light' ? 'light' : 'dark'; },
+  setTheme(theme: 'dark' | 'light'): void { write('m2m_theme', theme); },
+  isCaptchaVerified(): boolean { return read(CAPTCHA_KEY, true) === 'true'; },
+  setCaptchaVerified(verified = true): void { write(CAPTCHA_KEY, String(verified), true); },
   clearCache(): void {
-    localStorage.removeItem(CACHE_DATA_KEY);
-    localStorage.removeItem(CACHE_TIMESTAMP_KEY);
+    clearCommitStatsCache();
+    const keys = new Set(memory.keys());
+    try { for (let i = 0; i < sessionStorage.length; i++) { const key = sessionStorage.key(i); if (key) keys.add(key); } } catch { /* unavailable */ }
+    for (const key of keys) if (key.startsWith(CACHE_PREFIX)) remove(key, true);
   }
 };
-

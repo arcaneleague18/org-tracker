@@ -8,7 +8,7 @@ interface OverviewCardsProps {
 export const OverviewCards: React.FC<OverviewCardsProps> = ({ overview }) => {
   const mergeRate = overview.totalPrs > 0
     ? Math.round((overview.totalPrsMerged / overview.totalPrs) * 100)
-    : 100;
+    : 0;
 
   // Generate ASCII progress bar
   const renderAsciiMeter = (pct: number) => {

@@ -11,7 +11,7 @@ interface HeaderProps {
   onTriggerSync: () => void;
   onOpenSettings: () => void;
   onExportCsv: () => void;
-  hasToken: boolean;
+  isSignedIn: boolean;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   allRepoNames: string[];
@@ -29,7 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   onTriggerSync,
   onOpenSettings,
   onExportCsv,
-  hasToken,
+  isSignedIn,
   theme,
   onToggleTheme,
   allRepoNames,
@@ -56,7 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <LockIcon size={10} color="#888888" />
                   [ SEC_CLASS: PRIVATE ]
                 </span>
-                {hasToken ? (
+                {isSignedIn ? (
                   <span className="tactical-tag tag-live">
                     <span className="radar-square" />
                     [ TELEMETRY: ACTIVE ]
@@ -64,7 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <span className="tactical-tag tag-unconfigured">
                     <span className="radar-square-offline" />
-                    [ STANDBY // UNCONFIGURED ]
+                    [ STANDBY // SIGN IN REQUIRED ]
                   </span>
                 )}
               </div>
@@ -117,8 +117,8 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onTriggerSync}
-                disabled={syncStatus.isSyncing || !hasToken}
-                className={`btn-tactical ${hasToken ? 'btn-tactical-hazard' : ''}`}
+                disabled={syncStatus.isSyncing || !isSignedIn}
+                className={`btn-tactical ${isSignedIn ? 'btn-tactical-hazard' : ''}`}
                 title="Poll GitHub API for latest commits & PRs"
               >
                 <RefreshIcon size={12} spinning={syncStatus.isSyncing} />
@@ -159,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="telemetry-register-bar">
           <div className="register-item">
             <span className="reg-key">STATUS:</span>
-            <span className="reg-val">{hasToken ? 'CONNECTED_TO_ENDPOINT' : 'TOKEN_REQUIRED'}</span>
+            <span className="reg-val">{isSignedIn ? 'CONNECTED_TO_ENDPOINT' : 'SIGN_IN_REQUIRED'}</span>
           </div>
           <div className="register-item">
             <span className="reg-key">LAST_POLL:</span>
@@ -185,10 +185,10 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </div>
           )}
-          {!hasToken && (
+          {!isSignedIn && (
             <div className="register-item alert-register">
               <span className="alert-blink">!</span>
-              <span>PAT_KEY_MISSING // ACCESS_RESTRICTED</span>
+              <span>SIGN_IN_REQUIRED // ENTER DASHBOARD PASSWORD IN CONFIG</span>
             </div>
           )}
         </div>

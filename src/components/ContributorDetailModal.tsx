@@ -5,6 +5,7 @@ import { PointHistoryModal } from './PointHistoryModal';
 
 interface ContributorDetailModalProps {
   contributor: ContributorStats | null;
+  reportScope: string;
   onClose: () => void;
 }
 
@@ -35,6 +36,7 @@ function formatDate(d: Date): string {
 
 export const ContributorDetailModal: React.FC<ContributorDetailModalProps> = ({
   contributor,
+  reportScope,
   onClose
 }) => {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -364,6 +366,7 @@ export const ContributorDetailModal: React.FC<ContributorDetailModalProps> = ({
       <div className="modal-dialog-tactical dossier-dialog with-crosshairs font-mono" onClick={(e) => e.stopPropagation()}>
         <div className="hazard-stripe" />
         <div className="modal-inner-padding">
+          <p className="telemetry-eyebrow">{reportScope} · Select ALL in the header for lifetime totals.</p>
           {/* Header */}
           <div className="dossier-modal-header">
             <div className="dossier-identity-left">

@@ -1,3 +1,14 @@
+import { createLimiter } from './concurrency';
+
+const limitRequests = createLimiter(4);
+const commitStatsCache = new Map<string, NonNullable<RawCommit['stats']>>();
+let statsPassword = '';
+
+export function clearCommitStatsCache(): void {
+  commitStatsCache.clear();
+  statsPassword = '';
+}
+
 export interface RateLimitStatus {
   remaining: number;
   limit: number;
@@ -24,6 +35,7 @@ export interface RawRepo {
 
 export interface RawCommit {
   sha: string;
+  stats?: { additions: number; deletions: number; total: number };
   commit: {
     author?: {
       name: string;
@@ -94,24 +106,28 @@ let lastRateLimit: RateLimitStatus | null = null;
 
 export const getLatestRateLimit = (): RateLimitStatus | null => lastRateLimit;
 
-/**
- * Requests GitHub API via backend serverless proxy (/api/github).
- * If a custom client override token is present in localStorage, it is passed via x-github-token.
- * Otherwise, the serverless proxy uses the secure server-side GITHUB_TOKEN.
- */
-async function requestGitHub<T>(apiPath: string, token?: string): Promise<T> {
+// Only the dashboard password is sent to the proxy. The GitHub PAT stays on the server.
+async function requestGitHub<T>(apiPath: string, password?: string): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json'
   };
 
-  const cleanToken = token ? token.trim() : '';
-  if (cleanToken) {
-    headers['x-github-token'] = cleanToken;
+  const cleanPassword = password ? password.trim() : '';
+  if (cleanPassword) {
+    headers['x-dashboard-password'] = cleanPassword;
   }
 
   // Call the secure backend proxy
   const proxyUrl = `/api/github?path=${encodeURIComponent(apiPath)}`;
-  const response = await fetch(proxyUrl, { headers });
+  // Include body consumption so slow response bodies also occupy a concurrency slot.
+  const response = await limitRequests(async () => {
+    const result = await fetch(proxyUrl, { headers, cache: 'no-store', signal: AbortSignal.timeout(30000) });
+    const body = await result.text();
+    return {
+      ok: result.ok, status: result.status, statusText: result.statusText, headers: result.headers,
+      json: async () => JSON.parse(body)
+    };
+  });
 
   const remainingHeader = response.headers.get('x-ratelimit-remaining');
   const limitHeader = response.headers.get('x-ratelimit-limit');
@@ -138,7 +154,7 @@ async function requestGitHub<T>(apiPath: string, token?: string): Promise<T> {
 
     if (response.status === 401) {
       throw new GitHubApiError(
-        `Authentication Failed (401): ${errorDetail || 'Invalid token or missing GITHUB_TOKEN on server.'}`,
+        `Authentication Failed (401): ${errorDetail || 'Enter the shared dashboard password in CONFIG.'}`,
         401
       );
     }
@@ -150,13 +166,13 @@ async function requestGitHub<T>(apiPath: string, token?: string): Promise<T> {
         );
       }
       throw new GitHubApiError(
-        `Access forbidden (403): ${errorDetail}. Ensure token has 'repo' and 'read:org' permissions.`,
+        `Access forbidden (403): ${errorDetail}. The administrator should check the server PAT permissions and configured organization.`,
         403
       );
     }
     if (response.status === 404) {
       throw new GitHubApiError(
-        `Resource not found (404): ${errorDetail}. Ensure organization name is exact and token has access to private repos.`,
+        `Resource not found (404): ${errorDetail}. Check the configured organization and server PAT repository access.`,
         404
       );
     }
@@ -166,11 +182,21 @@ async function requestGitHub<T>(apiPath: string, token?: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export async function requestAllPages<T>(apiPath: string, password?: string): Promise<T[]> {
+  const results: T[] = [];
+  for (let page = 1; ; page++) {
+    const rows = await requestGitHub<T[]>(apiPath + (apiPath.includes('?') ? '&' : '?') + 'page=' + page, password);
+    if (!Array.isArray(rows)) throw new Error('Unexpected GitHub list response');
+    results.push(...rows);
+    if (rows.length < 100) return results;
+  }
+}
+
 export const githubApi = {
-  async testConnection(token: string | undefined, org: string): Promise<{ userLogin: string; orgName: string; rateLimit: RateLimitStatus | null }> {
+  async testConnection(password: string | undefined, org: string): Promise<{ userLogin: string; orgName: string; rateLimit: RateLimitStatus | null }> {
     const safeOrg = encodeURIComponent(org.trim());
-    const user = await requestGitHub<{ login: string }>('/user', token);
-    const orgData = await requestGitHub<{ login: string; name?: string }>(`/orgs/${safeOrg}`, token);
+    const user = await requestGitHub<{ login: string }>('/user', password);
+    const orgData = await requestGitHub<{ login: string; name?: string }>(`/orgs/${safeOrg}`, password);
     return {
       userLogin: user.login,
       orgName: orgData.name || orgData.login,
@@ -178,17 +204,17 @@ export const githubApi = {
     };
   },
 
-  async fetchOrgMembers(token: string | undefined, org: string): Promise<RawMember[]> {
+  async fetchOrgMembers(password: string | undefined, org: string): Promise<RawMember[]> {
     const safeOrg = encodeURIComponent(org.trim());
-    return requestGitHub<RawMember[]>(`/orgs/${safeOrg}/members?per_page=100`, token);
+    return requestAllPages<RawMember>(`/orgs/${safeOrg}/members?per_page=100`, password);
   },
 
-  async fetchOrgRepos(token: string | undefined, org: string): Promise<RawRepo[]> {
+  async fetchOrgRepos(password: string | undefined, org: string): Promise<RawRepo[]> {
     const safeOrg = encodeURIComponent(org.trim());
-    return requestGitHub<RawRepo[]>(`/orgs/${safeOrg}/repos?type=all&per_page=100&sort=updated`, token);
+    return requestAllPages<RawRepo>(`/orgs/${safeOrg}/repos?type=all&per_page=100&sort=updated`, password);
   },
 
-  async fetchRepoCommits(token: string | undefined, org: string, repo: string, sinceDate?: string): Promise<RawCommit[]> {
+  async fetchRepoCommits(password: string | undefined, org: string, repo: string, sinceDate?: string): Promise<RawCommit[]> {
     const safeOrg = encodeURIComponent(org.trim());
     const safeRepo = encodeURIComponent(repo.trim());
     let path = `/repos/${safeOrg}/${safeRepo}/commits?per_page=100`;
@@ -196,7 +222,7 @@ export const githubApi = {
       path += `&since=${encodeURIComponent(sinceDate)}`;
     }
     try {
-      return await requestGitHub<RawCommit[]>(path, token);
+      return await requestAllPages<RawCommit>(path, password);
     } catch (err: unknown) {
       const e = err as { status?: number };
       if (e.status === 409) {
@@ -207,37 +233,45 @@ export const githubApi = {
     }
   },
 
-  async fetchRepoPulls(token: string | undefined, org: string, repo: string): Promise<RawPull[]> {
+  async fetchCommitStats(password: string | undefined, org: string, repo: string, sha: string): Promise<NonNullable<RawCommit['stats']>> {
+    if (statsPassword !== (password || '')) {
+      commitStatsCache.clear();
+      statsPassword = password || '';
+    }
+    const key = `${org.toLowerCase()}/${repo.toLowerCase()}/${sha}`;
+    const cached = commitStatsCache.get(key);
+    if (cached) return { ...cached };
+    const commit = await requestGitHub<RawCommit>('/repos/' + encodeURIComponent(org.trim()) + '/' + encodeURIComponent(repo) + '/commits/' + sha + '?per_page=1', password);
+    if (!commit.stats) throw new Error('GitHub did not return commit statistics');
+    if (statsPassword === (password || '')) {
+      if (commitStatsCache.size >= 2000) commitStatsCache.delete(commitStatsCache.keys().next().value!);
+      commitStatsCache.set(key, { ...commit.stats });
+    }
+    return commit.stats;
+  },
+
+  async fetchRepoPulls(password: string | undefined, org: string, repo: string): Promise<RawPull[]> {
     const safeOrg = encodeURIComponent(org.trim());
     const safeRepo = encodeURIComponent(repo.trim());
     const path = `/repos/${safeOrg}/${safeRepo}/pulls?state=all&per_page=100&sort=updated&direction=desc`;
-    return requestGitHub<RawPull[]>(path, token);
+    return requestAllPages<RawPull>(path, password);
   },
 
-  async fetchPullReviews(token: string | undefined, org: string, repo: string, pullNumber: number): Promise<RawReview[]> {
+  async fetchPullReviews(password: string | undefined, org: string, repo: string, pullNumber: number): Promise<RawReview[]> {
     const safeOrg = encodeURIComponent(org.trim());
     const safeRepo = encodeURIComponent(repo.trim());
     const path = `/repos/${safeOrg}/${safeRepo}/pulls/${pullNumber}/reviews?per_page=100`;
-    try {
-      return await requestGitHub<RawReview[]>(path, token);
-    } catch {
-      return [];
-    }
+    return requestAllPages<RawReview>(path, password);
   },
 
-  async fetchRepoIssues(token: string | undefined, org: string, repo: string, sinceDate?: string): Promise<RawIssue[]> {
+  async fetchRepoIssues(password: string | undefined, org: string, repo: string, sinceDate?: string): Promise<RawIssue[]> {
     const safeOrg = encodeURIComponent(org.trim());
     const safeRepo = encodeURIComponent(repo.trim());
     let path = `/repos/${safeOrg}/${safeRepo}/issues?state=all&per_page=100`;
     if (sinceDate) {
       path += `&since=${encodeURIComponent(sinceDate)}`;
     }
-    try {
-      const issues = await requestGitHub<RawIssue[]>(path, token);
-      // Filter out Pull Requests because GitHub API returns PRs in /issues endpoint
-      return issues.filter((i) => !i.pull_request);
-    } catch {
-      return [];
-    }
+    const issues = await requestAllPages<RawIssue>(path, password);
+    return issues.filter((i) => !i.pull_request);
   }
 };

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { GitHubCredentials } from '../types';
+import { DashboardCredentials } from '../types';
 import { githubApi, RateLimitStatus } from '../services/githubApi';
 import { cacheService } from '../services/cacheService';
 import { RefreshIcon } from './Icons';
 
 interface SettingsModalProps {
-  initialCredentials: GitHubCredentials;
-  onSave: (credentials: GitHubCredentials) => void;
+  initialCredentials: DashboardCredentials;
+  onSave: (credentials: DashboardCredentials) => void;
   onClear: () => void;
   onClose: () => void;
 }
@@ -17,8 +17,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClear,
   onClose
 }) => {
-  const [tokenOverride, setTokenOverride] = useState(() => cacheService.getOverrideToken());
-  const [org, setOrg] = useState(initialCredentials.org || 'Move2Move');
+  const [dashboardPassword, setDashboardPassword] = useState(() => cacheService.getDashboardPassword());
+  const org = import.meta.env.VITE_GITHUB_ORG || initialCredentials.org || 'Move2Move';
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     success: boolean;
@@ -26,49 +26,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     orgName?: string;
     rateLimit?: RateLimitStatus | null;
     error?: string;
-    tokenSource?: 'override' | 'server';
   } | null>(null);
 
   const handleTestConnection = async () => {
     if (!org.trim()) {
       setTestResult({ success: false, error: 'ORG_SLUG_REQUIRED: SPECIFY TARGET GITHUB ORGANIZATION.' });
-      return;
+      return false;
     }
 
     setIsTesting(true);
     setTestResult(null);
 
     try {
-      const res = await githubApi.testConnection(tokenOverride.trim() || undefined, org.trim());
+      const res = await githubApi.testConnection(dashboardPassword.trim() || undefined, org.trim());
       setTestResult({
         success: true,
         userLogin: res.userLogin,
         orgName: res.orgName,
         rateLimit: res.rateLimit,
-        tokenSource: tokenOverride.trim() ? 'override' : 'server'
       });
+      return true;
     } catch (err: unknown) {
       const e = err as Error;
       setTestResult({
         success: false,
         error: e.message || 'CONNECTION_HANDSHAKE_FAILED.'
       });
+      return false;
     } finally {
       setIsTesting(false);
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!await handleTestConnection()) return;
     onSave({
-      token: tokenOverride.trim(),
+      password: dashboardPassword.trim(),
       org: org.trim()
     });
     onClose();
   };
 
   const handleClear = () => {
-    setTokenOverride('');
-    cacheService.clearTokenOverride();
+    setDashboardPassword('');
+    cacheService.clearDashboardPassword();
     setTestResult(null);
     onClear();
   };
@@ -92,87 +93,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="settings-body">
-            {/* Security Directive */}
             <div className="security-dossier-callout">
-              <span className="sec-tag">[ SEC_DIRECTIVE // ZERO_BUNDLE_CREDENTIALS ]</span>
+              <span className="sec-tag">[ SHARED DASHBOARD ACCESS ]</span>
               <p className="sec-text">
-                SERVER PROXY ROUTE (/api/github) SECURES TELEMETRY IN THE CLOUD. NO GITHUB PAT IS EVER BUNDLED INTO CLIENT JAVASCRIPT ASSETS OR EXPOSED IN NETWORK HEADERS.
+                Sign in with the dashboard password from your administrator. Repository data is fetched using the administrator’s GitHub token, which stays on the server.
               </p>
             </div>
-
-            {/* Input Groups */}
             <div className="tactical-field-group">
-              <label className="field-label" htmlFor="org-slug">
-                [ TARGET_ORGANIZATION_SLUG ]
-              </label>
-              <input
-                id="org-slug"
-                type="text"
-                value={org}
-                onChange={(e) => setOrg(e.target.value)}
-                placeholder="Move2Move"
-                className="tactical-text-input"
-              />
-              <span className="field-help">ORGANIZATION SLUG IN GITHUB.COM/Move2Move</span>
+              <label className="field-label" htmlFor="org-slug">[ ORGANIZATION ]</label>
+              <input id="org-slug" type="text" value={org} readOnly className="tactical-text-input" />
+              <span className="field-help">Configured by the dashboard administrator.</span>
             </div>
-
             <div className="tactical-field-group">
-              <div className="field-label-row">
-                <label className="field-label" htmlFor="pat-token">
-                  [ GITHUB_PERSONAL_ACCESS_TOKEN ]
-                </label>
-                {tokenOverride.trim() ? (
-                  <span className="env-badge font-mono" style={{ borderColor: 'var(--accent-hazard)', color: 'var(--accent-hazard)' }}>
-                    [LOCAL OVERRIDE ACTIVE]
-                  </span>
-                ) : (
-                  <span className="env-badge font-mono" style={{ borderColor: 'var(--accent-radar)', color: 'var(--accent-radar)' }}>
-                    [SERVER PROXY ACTIVE]
-                  </span>
-                )}
-              </div>
-              <input
-                id="pat-token"
-                type="password"
-                value={tokenOverride}
-                onChange={(e) => setTokenOverride(e.target.value)}
-                placeholder="Using secure server proxy token (or enter personal override)"
-                className="tactical-text-input"
-              />
-              <div className="field-help-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <span className="field-help">
-                  {tokenOverride.trim() ? (
-                    <>PERSONAL OVERRIDE ACTIVE IN THIS BROWSER (STORED LOCALLY, NEVER BUNDLED).</>
-                  ) : (
-                    <>SECURE PROXY ACTIVE VIA <code>/api/github</code> (USING SERVER <code>GITHUB_TOKEN</code>). INPUT VALUE ONLY TO OVERRIDE.</>
-                  )}
-                </span>
-                {tokenOverride.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTokenOverride('');
-                      cacheService.clearTokenOverride();
-                    }}
-                    className="btn-tactical"
-                    style={{ fontSize: '0.62rem', padding: '0.15rem 0.45rem', whiteSpace: 'nowrap' }}
-                    title="Remove local override and use server proxy"
-                  >
-                    [REVERT TO SERVER PROXY]
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Protocol Manual */}
-            <div className="protocol-manual-box">
-              <span className="manual-title">// CREDENTIAL_SECURITY_PROCEDURE:</span>
-              <ol className="manual-steps">
-                <li>PRODUCTION HOSTING: SET <code>GITHUB_TOKEN</code> IN VERCEL ENVIRONMENT VARIABLES (DO NOT USE VITE_ PREFIX).</li>
-                <li>LEAST PRIVILEGE: RECOMMENDED FINE-GRAINED TOKEN WITH READ-ONLY REPO CONTENTS & METADATA.</li>
-                <li>CLASSIC PRIVILEGES: [X] <strong>repo</strong> (PRIVATE REPOS), [X] <strong>read:org</strong>.</li>
-                <li>SAML_SSO ENFORCEMENT: IF MOVE2MOVE HAS SAML ENABLED, CLICK CONFIGURE SSO AND AUTHORIZE TOKEN.</li>
-              </ol>
+              <label className="field-label" htmlFor="dashboard-password">[ DASHBOARD PASSWORD ]</label>
+              <input id="dashboard-password" type="password" value={dashboardPassword}
+                onChange={e => { setDashboardPassword(e.target.value); setTestResult(null); }}
+                onKeyDown={e => { if (e.key === 'Enter' && !isTesting && dashboardPassword.trim()) void handleSave(); }}
+                autoComplete="current-password" placeholder="Enter the shared dashboard password"
+                className="tactical-text-input" />
+              <span className="field-help">Saved only for this browser session. Signing out clears cached private reports.</span>
             </div>
 
             {/* Handshake Result */}
@@ -182,7 +121,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <span className="feedback-hdr">[ HANDSHAKE: SUCCESSFUL ]</span>
                     <p className="feedback-sub">
-                      AUTHENTICATED AS: @{testResult.userLogin} // ORG: {testResult.orgName} // ROUTE: {testResult.tokenSource === 'override' ? 'LOCAL_OVERRIDE' : 'SERVER_PROXY'}
+                      DATA SOURCE: @{testResult.userLogin} // ORG: {testResult.orgName} // ACCESS: SHARED_DASHBOARD
                       {testResult.rateLimit && (
                         <span> // QUOTA_REMAINING: {testResult.rateLimit.remaining} / {testResult.rateLimit.limit} CALLS</span>
                       )}
@@ -199,14 +138,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="settings-footer">
-            {tokenOverride.trim() ? (
+            {dashboardPassword.trim() ? (
               <button
                 type="button"
                 onClick={handleClear}
                 className="btn-tactical btn-tactical-hazard"
-                title="Remove local override and use server proxy"
+                title="Sign out and clear cached private data"
               >
-                [CLEAR_OVERRIDE]
+                [SIGN OUT]
               </button>
             ) : (
               <div />
@@ -216,7 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={handleTestConnection}
-                disabled={isTesting || !org.trim()}
+                disabled={isTesting || !org.trim() || !dashboardPassword.trim()}
                 className="btn-tactical"
               >
                 <RefreshIcon size={12} spinning={isTesting} />
@@ -226,10 +165,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={!org.trim()}
+                disabled={isTesting || !org.trim() || !dashboardPassword.trim()}
                 className="btn-tactical btn-tactical-hazard"
               >
-                [SAVE_CONFIG]
+                [SIGN IN]
               </button>
             </div>
           </div>

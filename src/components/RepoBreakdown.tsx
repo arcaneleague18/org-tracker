@@ -4,9 +4,10 @@ import { LockIcon } from './Icons';
 
 interface RepoBreakdownProps {
   repositories: RepositorySummary[];
+  reportScope: string;
 }
 
-export const RepoBreakdown: React.FC<RepoBreakdownProps> = ({ repositories }) => {
+export const RepoBreakdown: React.FC<RepoBreakdownProps> = ({ repositories, reportScope }) => {
   const [filterLang, setFilterLang] = useState<string>('all');
 
   const languages = Array.from(
@@ -28,7 +29,8 @@ export const RepoBreakdown: React.FC<RepoBreakdownProps> = ({ repositories }) =>
       <div className="repos-controls-row font-mono">
         <div className="repos-title-block">
           <h2 className="macro-title repos-heading">Repository Directory</h2>
-          <span className="repos-sub">[ SEC_CLASS: PRIVATE // INGRESS: REST_V3 ]</span>
+          <span className="repos-sub">{reportScope}</span>
+          <span className="repos-sub">Choose ALL in the header for lifetime totals. Merge commits are included.</span>
         </div>
 
         {languages.length > 0 && (
@@ -57,7 +59,7 @@ export const RepoBreakdown: React.FC<RepoBreakdownProps> = ({ repositories }) =>
       {filteredRepos.length === 0 ? (
         <div className="tactical-empty-box with-crosshairs font-mono">
           <p className="empty-title">[ STANDBY // NO_REPOSITORIES_INDEXED ]</p>
-          <p className="empty-desc">CONFIGURE GITHUB PERSONAL ACCESS TOKEN TO ENUMERATE AND MONITOR ORGANIZATION REPOSITORIES.</p>
+          <p className="empty-desc">SIGN IN WITH THE DASHBOARD PASSWORD AND SYNC TO LOAD REPOSITORIES.</p>
         </div>
       ) : (
         <div className="tactical-grid repos-matrix-grid with-crosshairs font-mono">
@@ -97,7 +99,7 @@ export const RepoBreakdown: React.FC<RepoBreakdownProps> = ({ repositories }) =>
 
               {repo.topContributors.length > 0 && (
                 <div className="repo-maintainers-manifest">
-                  <span className="manifest-title">CORE_OPERATIVES:</span>
+                  <span className="manifest-title">CONTRIBUTORS ({repo.topContributors.length}):</span>
                   <div className="maintainers-cluster">
                     {repo.topContributors.map((c) => (
                       <span key={c.login} className="maintainer-code">

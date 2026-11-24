@@ -107,7 +107,7 @@ export interface SyncStatus {
   errorMessage: string | null;
 }
 
-export interface GitHubCredentials {
-  token: string;
+export interface DashboardCredentials {
+  password: string;
   org: string;
 }

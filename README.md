@@ -1,174 +1,93 @@
-# Move2Move - GitHub Organization Contributions Dashboard
+# Move2Move contributions dashboard
 
-A high-performance, visually refined engineering analytics dashboard built to track member contributions, impact scoring, code reviews, and commit velocity across private repositories in the [Move2Move](https://github.com/Move2Move) organization.
+A React + TypeScript dashboard for GitHub organization contributions: contributor rankings, commits, pull requests, reviews, issues, real code churn, UTC activity heatmaps and punchcards, repository filters, and CSV exports.
 
----
+## Run locally
 
-## Key Features
+Use Node.js 22.15+ (Node.js 24 recommended).
 
-1. **Contributor Leaderboard & Impact Ranking**:
-   - Comprehensive roster tracking commits, merged pull requests, pull request reviews, issues, and code churn (+lines / -lines).
-   - Weighted impact score algorithm reflecting full development and collaboration footprint.
-   - Filter contributors by username, name, or repository.
-   - Toggle between responsive Table View and Card Grid View.
-   - Sort by Impact Score, Commits, Merged PRs, Reviews, or Lines of Code.
-
-2. **Contributor Drill-Down Modal**:
-   - Detailed individual contributor profile.
-   - Hourly activity cadence (7x24 weekly punchcard).
-   - Repository contribution footprint with percentage distribution.
-   - Chronological timeline of recent commits, pull requests, and peer reviews.
-
-3. **High-Level Organization Bento Metrics**:
-   - Total active contributors across private repositories.
-   - Total commits and delivery velocity.
-   - Pull request merge success rate (Merged vs Open).
-   - Code churn volume (+lines added / -lines deleted).
-   - Peer review participation percentage.
-
-4. **Organization Contribution Heatmap**:
-   - Multi-week calendar heatmap showing daily commit, PR, and review activity across all private repos.
-   - Hover inspection for daily contributor throughput.
-
-5. **Private Repositories Breakdown**:
-   - Language breakdown, descriptions, and commit/PR counts per repository.
-   - List of top contributors for each repository.
-
-6. **Client-Side Security & Rate-Limit Optimization**:
-   - Token is stored strictly in your browser's local storage or loaded via `.env`.
-   - Direct browser-to-GitHub REST API communication (no intermediate server).
-   - LocalStorage caching preserves API quotas.
-   - Live telemetry pipeline tracks rate limit consumption in real time.
-   - Filter out repositories you do not want tracked via `.env` (`VITE_EXCLUDED_REPOS`).
-   - Export full contributor report to CSV for standups or reviews.
-
----
-
-## Environment Variables & Repository Exclusions
-
-You can configure organization settings and exclude specific repositories directly via a `.env` file in the project root:
-
-```env
-# Target GitHub Organization & Authentication
-VITE_GITHUB_ORG=Move2Move
-VITE_GITHUB_TOKEN=ghp_your_classic_personal_access_token_here
-
-# Exclude specific repositories from tracking (comma-separated names)
-VITE_EXCLUDED_REPOS=demo-repository, .github, test-sandbox
-```
-
-- **`VITE_EXCLUDED_REPOS`**: Comma-separated list of repository names to ignore. Excluded repositories are not fetched from GitHub, saving API rate limit quota, and their commits and PRs are excluded from contributor impact scores, overview metrics, and repository manifests.
-- **In-App Management**: You can also review active `.env` exclusions or add custom exclusions directly from the **CONFIG** settings dialog.
-
----
-
-## Getting Started
-
-### 1. Install Dependencies
-Run the following command in the project root:
-
-```bash
+```sh
 npm install
-```
-
-### 2. Run the Development Server
-Start the local Vite development server:
-
-```bash
 npm run dev
 ```
 
-Open your browser at `http://localhost:3000`.
+Open http://localhost:3000. Configure the server secrets in your ignored .env file (see [.env.example](./.env.example)):
 
----
-
-## Configuring GitHub Authentication for Private Repositories
-
-Because repositories in Move2Move are private, a GitHub Personal Access Token (Classic) is required to query commits and pull requests.
-
-### Steps to Generate Your Token:
-1. Navigate to **GitHub.com** &gt; **Settings** (top-right avatar) &gt; **Developer Settings**.
-2. Click **Personal Access Tokens** &gt; **Tokens (classic)**.
-3. Click **Generate new token (classic)**.
-4. Set a Note (e.g. `Move2Move Contributions Dashboard`).
-5. Select the following required scopes:
-   - `repo` (Full control of private repositories: repo:status, repo_deployment, public_repo, repo:invite, security_events)
-   - `read:org` (Read org and team membership, read org projects)
-   - `read:user` (Read user profile data)
-6. Click **Generate token** and copy the string (starts with `ghp_`).
-7. **Important**: If Move2Move uses SAML Single Sign-On, click **Configure SSO** next to your generated token and click **Authorize** for the `Move2Move` organization.
-
-### Connecting in the Dashboard:
-1. Provide your token right in `.env` via `VITE_GITHUB_TOKEN`:
-   ```env
-   VITE_GITHUB_TOKEN=ghp_your_token_here
-   ```
-2. In the dashboard header, click **CONFIG**.
-3. If `VITE_GITHUB_TOKEN` is set, the dialog will show `[.ENV ACTIVE]`. You can leave the token field empty to use the `.env` token, or enter a token only if you wish to temporarily override it locally.
-4. Optionally specify repositories to exclude in **Excluded Repositories Filter**.
-5. Click **Test Handshake** to verify your authentication and check your remaining API rate limit.
-6. Click **Save Config**. The dashboard will automatically query and index Move2Move.
-
----
-
-## Deploying to Vercel
-
-The application is fully configured for zero-configuration deployment to Vercel via [`vercel.json`](./vercel.json).
-
-### Option A: Via Vercel Web Dashboard (Recommended)
-1. Push your repository to GitHub or GitLab.
-2. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
-3. Vercel automatically detects the **Vite** framework preset:
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-4. Expand **Environment Variables** and add:
-   - `VITE_GITHUB_ORG` = `Move2Move` (or your target organization)
-   - Do **NOT** add `VITE_GITHUB_TOKEN` to public deployments (see security caution below).
-5. Click **Deploy**.
-
-### Option B: Via Vercel CLI
-1. Run the Vercel CLI in the repository root:
-   ```bash
-   vercel
-   ```
-2. Follow the prompts to link your project.
-3. Set your organization environment variable:
-   ```bash
-   vercel env add VITE_GITHUB_ORG
-   ```
-4. Deploy to production:
-   ```bash
-   vercel --prod
-   ```
----
-
-## Project Structure
-
+```env
+VITE_GITHUB_ORG=Move2Move
+GITHUB_TOKEN=your_github_pat
+DASHBOARD_PASSWORD=a_long_random_shared_password
 ```
-org-tracker/
-├── index.html                     # HTML entry point with Google Fonts
-├── package.json                   # Dependencies and scripts
-├── tsconfig.json                  # TypeScript configuration
-├── vite.config.ts                 # Vite bundler configuration
-└── src/
-    ├── main.tsx                   # React root entry
-    ├── App.tsx                    # Main dashboard application layout & state
-    ├── types/
-    │   └── index.ts               # Data models and interfaces
-    ├── styles/
-    │   └── index.css              # Dark mode design tokens & styling
-    ├── services/
-    │   ├── githubApi.ts           # GitHub REST API client & rate limiter
-    │   ├── dataAggregator.ts      # Metric calculation & impact scoring
-    │   └── cacheService.ts        # LocalStorage and credentials storage
-    └── components/
-        ├── Icons.tsx              # Clean SVG icons
-        ├── Header.tsx             # App bar, live status, time filters, and actions
-        ├── OverviewCards.tsx      # Bento grid summary metrics
-        ├── ActivityHeatmap.tsx    # Organization contribution calendar & velocity
-        ├── ContributorLeaderboard.tsx # Searchable, sortable contributor table/cards
-        ├── ContributorDetailModal.tsx # Drill-down punchcards and timelines
-        ├── RepoBreakdown.tsx      # Private repository breakdown
-        ├── SettingsModal.tsx      # GitHub PAT configuration & validation
-        └── SyncProgressModal.tsx  # Live progress dialog during repository sync
+
+Complete the game interaction shown on entry, open **CONFIG**, and enter the shared dashboard password. Use **Test Handshake**, then **Sign In**. The organization is configured by the administrator. **RE-INDEX** refreshes data explicitly.
+
+## Authentication and private data
+
+The administrator supplies one server-side **GITHUB_TOKEN** with access to the organization repositories. Viewers enter the shared **DASHBOARD_PASSWORD** in CONFIG, so their individual GitHub repository permissions do not limit the dashboard. Everyone with the dashboard password can read the allowed telemetry routes for repositories accessible to the administrator’s PAT in the configured organization. Share it only with people authorized to see that data.
+
+The browser sends the password to the same-origin [/api/github](./api/github.ts) proxy in an x-dashboard-password header. The proxy verifies it before making any GitHub request, scopes requests to VITE_GITHUB_ORG, and uses only the server PAT upstream. Missing/incorrect passwords receive 401; missing server configuration receives 503. A browser-supplied GitHub token cannot override the server PAT. Responses are marked private, no-store, and authenticated upstream redirects are rejected.
+
+The password and private dashboard caches live in **sessionStorage**, with an in-memory fallback when storage is unavailable. The GitHub PAT never enters browser storage or application assets. Organization, theme and repository exclusions are non-secret preferences stored in localStorage. Signing out clears the password and private caches; changing the password or organization invalidates caches. Legacy browser PATs are removed on startup. Cached private reports are revalidated against the server before they are restored after reload or switching windows.
+
+Use HTTPS for hosted deployments. Never prefix GITHUB_TOKEN or DASHBOARD_PASSWORD with VITE_; those variables are server-only. Use a long randomly generated dashboard password. Rotate it by changing DASHBOARD_PASSWORD in .env and restarting development, or updating Vercel settings and redeploying. Rotation rejects future API requests with the old password; it cannot revoke data a viewer has already read or exported. GH_TOKEN and VITE_GITHUB_TOKEN are not used.
+
+The claw-machine challenge is a browser interaction, not authentication or an API security boundary. Repository exclusions affect display and scoring; they are not access controls.
+
+For the administrator’s fine-grained token, select the organization as resource owner and grant read access to the selected repositories' Contents, Pull requests, Issues and Metadata, plus organization Members. Organization approval may be required. A classic token needs repo and read:org; authorize it for SAML SSO if your organization requires it. A token only sees resources GitHub permits it to read.
+
+## Metrics and date windows
+
+- Windows cover the trailing 7, 30, 90 or 365 days; ALL includes all fetched history. Changing windows loads the matching fresh cache or starts one sync.
+- Commits come from the repository's default branch. Filtering uses the commit's committer timestamp, with author time as fallback. Churn uses GitHub's actual per-commit additions/deletions, never random estimates. The same commit present in two repositories counts in each repository.
+- PR statistics use a **creation cohort**: PRs created within the selected window. Merged counts include cohort PRs merged by the sync snapshot. This makes the merge percentage a fraction of the selected PR cohort, rather than a count of every merge occurring in that window. Merged timeline entries use merge time; unmerged entries use creation time.
+- Reviews are submitted review records within the window, including reviews on PRs created before the window. Pending reviews are excluded. Issues count issues created in the window, even though GitHub's issues endpoint filters by update time.
+- Review participation is the percentage of cohort PRs with at least one submitted review in the window. Multiple reviews of one PR do not inflate this percentage.
+- Active contributors have at least one commit, cohort PR, review or issue. Unlinked commit authors are identified by their git author name, which may not match a GitHub account. Display names default to login; member roles are not inferred.
+- Heatmap days and punchcard hours use UTC. The organization heatmap counts commit, PR and review events; issues contribute to active days and contributor punchcards.
+
+Raw impact points are:
+
+```text
+commits × 3 + merged PRs × 5 + reviews × 4 + issues × 2
++ round((lines added + lines deleted) / 250)
 ```
+
+Scores are normalized against the highest score in the included repositories (leader = 100). Scores are relative to the current selection, not absolute productivity measurements.
+
+## Completeness, filtering and caching
+
+All list endpoints are paginated. Reviews are fetched for every PR, and commit detail requests supply real churn statistics. Sync processes up to three repositories concurrently, overlapping their commit, PR and issue lists and detail requests. A single shared limit caps actual HTTP requests at four, including response-body reads, so nested workers cannot multiply the request concurrency. This can require many requests for large organizations or ALL history. Quota and permission failures stop the sync visibly rather than silently publishing zero reviews/issues or a partial successful report. GitHub rate-limit headers are displayed; automatic failures do not trigger endless retries. Retry with RE-INDEX after resolving access or quota issues.
+
+Immutable commit statistics are reused in a bounded in-memory cache (up to 2,000 commits) during the browser session. Refreshing or changing date windows can reuse those details while fetching fresh activity lists and reviews. Signing out, clearing private caches or changing the password clears the commit cache. No additional environment variables are needed.
+
+A sync snapshot excludes activity after its start time. A failed refresh preserves the previous report for that same configuration. Changing organization, credentials or window clears the displayed report while the new selection loads. Superseded syncs cannot overwrite a newer selection.
+
+Private caches are separated by organization and date window, expire after 15 minutes, and are invalidated on password changes or sign-out. Repository filters instantly rerun the same aggregator on the full cached raw dataset. All repositories are fetched, so exclusions do **not** save upstream API requests. Manage exclusions through the repository selector; VITE_EXCLUDED_REPOS is not supported.
+
+## Verification
+
+```sh
+npm test
+npm run build
+```
+
+Tests use Node's built-in runner and the installed TypeScript compiler, with mocked GitHub responses and dummy tokens. They cover missing/incorrect dashboard passwords, server-PAT isolation, organization scoping, pagination, failed permissions, deterministic churn, more than 100 activity events, date boundaries, review coverage, superseded syncs, cache isolation/expiry, bounded parallel HTTP requests and commit-stat reuse. No live GitHub requests are made by the tests.
+
+## Deploy to Vercel
+
+Import the repository with the Vite preset. Build with npm run build and publish dist. Set GITHUB_TOKEN and DASHBOARD_PASSWORD as server environment variables and VITE_GITHUB_ORG as the organization. Redeploy after changing environment settings. Give authorized viewers only the dashboard password; keep the PAT private. No separate always-running backend server is required.
+
+[vercel.json](./vercel.json) preserves API routes and routes the SPA to index.html. Development and production use the same proxy handler. The Vite preview command serves static built assets only; use npm run dev or Vercel for working API routes.
+
+## Structure
+
+- [src/App.tsx](./src/App.tsx): dashboard state, sync lifecycle, filters and CSV export.
+- [src/services/syncService.ts](./src/services/syncService.ts): window bounds and repository data collection.
+- [src/services/githubApi.ts](./src/services/githubApi.ts): typed GitHub requests, pagination and quota headers.
+- [src/services/dataAggregator.ts](./src/services/dataAggregator.ts): deterministic scoring and activity summaries.
+- [src/services/cacheService.ts](./src/services/cacheService.ts): session dashboard password and scoped cache lifecycle.
+- [api/github.ts](./api/github.ts): password-protected, organization-scoped GitHub proxy, shared with Vite development.
+- [src/components](./src/components): overview, leaderboard, repository browser, filters and dialogs.
+- [tests](./tests): offline regression tests.
+
+The existing [security audit](./sec-audit.md) is a historical report about an earlier architecture; it does not describe the current authentication or caching design.
